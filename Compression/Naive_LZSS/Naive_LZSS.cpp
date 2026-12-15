@@ -1,4 +1,4 @@
-#include "Bad_LZSS.h"
+#include "Naive_LZSS.h"
 #include <cstdint>
 #include <iostream>
 #include <sstream>
@@ -53,7 +53,7 @@ LZSStype SearchBuffer(string& fileHistory, string& bytesForSearch) {
     const int bytesLength = bytesForSearch.size();
     bool success = true;
     unsigned long long bytesRead = 0;
-    for (long long i = fileHistory.size() - 1; i >= 0; i--) { // search through the fileHistory but from the last to first.
+    for (long long i = fileHistory.size() - 1; i >= 0; i--) {
         success = true;
         bytesRead = 0;
 
@@ -98,7 +98,7 @@ LZSSCompleteType LookAheadBuffer(const string& aheadSubStr, string& searchBuffer
     return result;
 }
 
-void Bad_LZSS(string& fileExtension, ofstream& out, string& fileData, int searchBufferSize, int lookAheadBufferSize) {
+void Naive_LZSS(string& fileExtension, ofstream& out, string& fileData, int searchBufferSize, int lookAheadBufferSize) {
     string inSearchBuffer = "";
     vector<LZSSCompleteType> results;
     for (int i = 0; i < fileData.size(); i++) {
@@ -131,7 +131,6 @@ void Bad_LZSS(string& fileExtension, ofstream& out, string& fileData, int search
         }
     }
 
-    // printResults(results);
 
     writeFile(fileExtension, out, results);
 }

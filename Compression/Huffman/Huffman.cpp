@@ -1,4 +1,6 @@
 #include <algorithm>
+#include <cstdint>
+#include <map>
 #include <optional>
 #include <queue>
 #include <sstream>
@@ -8,6 +10,7 @@
 #include "Huffman.h"
 using namespace std;
 
+namespace {
 struct Node {
     int frequency;
     optional<unsigned char> character;
@@ -18,6 +21,11 @@ struct Node {
     Node(int freq, unsigned char ch) : frequency(freq), character(ch), isLeaf(true), left(nullptr), right(nullptr) {}
 
     Node(int freq, Node* l, Node* r) : frequency(freq), character(nullopt),isLeaf(false), left(l), right(r) {}
+
+    ~Node() {
+        delete left;
+        delete right;
+    }
 };
 
 struct CompareNodes {
@@ -25,9 +33,10 @@ struct CompareNodes {
         return a->frequency > b->frequency;
     }
 };
+}
 
 void assignCodes(Node* root, map<unsigned char, string>& treeCodes, const string treeCode) {
-    if (root->left == nullptr && root->right == nullptr) { //hit leaf
+    if (root->left == nullptr && root->right == nullptr) {
         treeCodes.insert({*root->character, treeCode});
         return;
     }
@@ -46,7 +55,7 @@ void serializeTree(ostream& out, Node* root, unsigned char mask = 0x00) {
     serializeTree(out, root->left, mask);
 }
 
-void writeFile(string& fileExtension, ofstream& out, const string& password, int passwordHash, Node* root, vector<unsigned char>& encodedBytes) {
+void writeFile(string& fileExtension, ofstream& out, const string& password, int passwordHash, Node* root, vector<unsigned char>& encodedBytes, uint32_t originalSize) {
     unsigned char version = password.empty() ? 0x01 : 0x02;
     out.write(reinterpret_cast<char*>(&version), 1);
 
@@ -54,13 +63,11 @@ void writeFile(string& fileExtension, ofstream& out, const string& password, int
     if (!password.empty()) mask = static_cast<unsigned char>(passwordHash & 0xFF);
 
     ostringstream buffer(std::ios::binary);
-    if (password.empty()) {
-        serializeTree(buffer, root);
-    } else {
+    if (root != nullptr) {
         serializeTree(buffer, root, mask);
-        for (int i = 0; i < fileExtension.size(); i++) {
-            fileExtension[i] ^= mask;
-        }
+    }
+    for (size_t i = 0; i < fileExtension.size(); i++) {
+        fileExtension[i] ^= mask;
     }
 
     string serializedTree = buffer.str();
@@ -74,6 +81,7 @@ void writeFile(string& fileExtension, ofstream& out, const string& password, int
 
     out.write(reinterpret_cast<char*>(&treeSize), sizeof(treeSize));
     out.write(reinterpret_cast<char*>(&encodedSize), sizeof(encodedSize));
+    out.write(reinterpret_cast<char*>(&originalSize), sizeof(originalSize));
 
     out.write(serializedTree.data(), treeSize);
 
@@ -109,6 +117,12 @@ void Huffman(ofstream& out, const string& fileData, const string& password, stri
         tree[byte]++;
     }
 
+    if (tree.empty()) {
+        vector<unsigned char> noBytes;
+        writeFile(fileExtension, out, password, passwordHash, nullptr, noBytes, 0);
+        return;
+    }
+
     priority_queue<Node*, vector<Node*>, CompareNodes> NodesArray;
 
 
@@ -139,7 +153,7 @@ void Huffman(ofstream& out, const string& fileData, const string& password, stri
     }
 
     auto encodedBytes = encodeFile(fileData, treeCodes);
-    writeFile(fileExtension, out, password, passwordHash, root, encodedBytes);
+    writeFile(fileExtension, out, password, passwordHash, root, encodedBytes, static_cast<uint32_t>(fileData.size()));
 
     delete root;
 }

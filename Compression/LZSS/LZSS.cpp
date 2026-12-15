@@ -76,7 +76,8 @@ LZSSCompleteType findLongestMatch(string_view lookAheadBuffer, string_view searc
 }
 
 void LZSS(string& fileExtension, ofstream& out, string& fileData, int searchBufferSize, int lookAheadBufferSize) {
-    deque<char> inSearchBuffer;
+    int startingSearchBuffer = 0;
+    int endingSearchBuffer = 0;
     vector<LZSSCompleteType> results;
 
     for (size_t i = 0; i < fileData.size(); i++) {
@@ -84,7 +85,7 @@ void LZSS(string& fileExtension, ofstream& out, string& fileData, int searchBuff
         size_t viewSize = min(static_cast<size_t>(lookAheadBufferSize), remaining);
 
         string_view aheadView(fileData.data() + i, viewSize);
-        string searchBufferStr(inSearchBuffer.begin(), inSearchBuffer.end()); // convert deque to string_view safely
+        string_view  searchBufferStr(fileData.data() + startingSearchBuffer, endingSearchBuffer - startingSearchBuffer);
         auto result = findLongestMatch(aheadView, searchBufferStr);
 
         results.push_back(result);
@@ -95,16 +96,14 @@ void LZSS(string& fileExtension, ofstream& out, string& fileData, int searchBuff
         }
 
         if (length == 0) {
-            inSearchBuffer.push_back(fileData[i]);
-            if (inSearchBuffer.size() > searchBufferSize) {
-                inSearchBuffer.pop_front();
+            endingSearchBuffer++;
+            if (endingSearchBuffer - startingSearchBuffer > searchBufferSize) {
+                startingSearchBuffer++;
             }
         } else {
-            for (size_t y = 0; y < length; y++) {
-                inSearchBuffer.push_back(fileData[i + y]);
-                if (inSearchBuffer.size() > searchBufferSize) {
-                    inSearchBuffer.pop_front();
-                }
+            endingSearchBuffer += length;
+            if (endingSearchBuffer - startingSearchBuffer > searchBufferSize) {
+                startingSearchBuffer = endingSearchBuffer - searchBufferSize;
             }
             i += length - 1;
         }

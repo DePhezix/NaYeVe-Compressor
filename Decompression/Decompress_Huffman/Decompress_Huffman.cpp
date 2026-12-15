@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <fstream>
 #include <iostream>
+#include <memory>
 #include <optional>
 #include <string>
 #include <vector>
@@ -11,7 +12,7 @@
 
 using namespace std;
 
-
+namespace {
 struct Node {
     optional<uint8_t> character;
     bool isLeaf;
@@ -21,23 +22,30 @@ struct Node {
     Node(uint8_t ch) : character(ch), isLeaf(true), left(nullptr), right(nullptr) {}
 
     Node(Node* l, Node* r) : character(nullopt), isLeaf(false), left(l), right(r) {}
+
+    ~Node() {
+        delete left;
+        delete right;
+    }
 };
-uint16_t treeIndex = 0;
 
-
-Node* rebuildTree(vector<uint8_t>& treeBytes) {
-    uint8_t indicator = treeBytes[treeIndex++];
+Node* rebuildTree(const vector<uint8_t>& treeBytes, size_t& pos) {
+    if (pos >= treeBytes.size()) return nullptr;
+    uint8_t indicator = treeBytes[pos++];
 
     if ((indicator & 0x01) == 0) {
-        uint8_t byte = treeBytes[treeIndex++];
-        return new Node(byte);
+        if (pos >= treeBytes.size()) return nullptr;
+        return new Node(treeBytes[pos++]);
     }
 
-    Node* node = new Node(nullptr, nullptr);
-
-    node->right = rebuildTree(treeBytes);
-    node->left = rebuildTree(treeBytes);
-    return node;
+    Node* right = rebuildTree(treeBytes, pos);
+    Node* left = right ? rebuildTree(treeBytes, pos) : nullptr;
+    if (!right || !left) {
+        delete right;
+        delete left;
+        return nullptr;
+    }
+    return new Node(left, right);
 }
 
 void unscrambleTree(Node* node, mt19937 rng) {
@@ -53,7 +61,13 @@ void unscrambleTree(Node* node, mt19937 rng) {
     unscrambleTree(node->left, rng);
 }
 
-void DecompressHuffman(ifstream& file, string& password) {
+string fail(const string& message) {
+    cerr << "Error: " << message << endl;
+    return "";
+}
+}
+
+string DecompressHuffman(ifstream& file, string& password, const string& outputBase) {
     unsigned char mask = 0x00;
     int passwordHash = hash<string>{}(password);
     mt19937 rng(passwordHash);
@@ -63,64 +77,78 @@ void DecompressHuffman(ifstream& file, string& password) {
         mask = static_cast<unsigned char>(passwordHash & 0xFF);
     }
 
-    uint8_t fileExtensionLength;
+    uint8_t fileExtensionLength = 0;
     file.read(reinterpret_cast<char*>(&fileExtensionLength), 1);
 
     vector<uint8_t> fileExtensionVector = readBytes(file, fileExtensionLength, mask);
+    if (fileExtensionVector.size() != fileExtensionLength) return fail("File header is truncated.");
     string fileExtension(fileExtensionVector.begin(), fileExtensionVector.end());
 
-    uint16_t treeLength;
+    uint16_t treeLength = 0;
+    uint32_t encodedBytesLength = 0;
+    uint32_t originalSize = 0;
     file.read(reinterpret_cast<char*>(&treeLength), 2);
+    file.read(reinterpret_cast<char*>(&encodedBytesLength), 4);
+    file.read(reinterpret_cast<char*>(&originalSize), 4);
+    if (!file) return fail("File header is truncated.");
 
-    Node* root = nullptr;
-
-    uint32_t encodedBitsLength;
-
-    file.read(reinterpret_cast<char*>(&encodedBitsLength), 4);
-
-    treeIndex = 0;
     vector<uint8_t> treeBuffer = readBytes(file, treeLength, mask);
-    vector<uint8_t> encodedBytes = readBytes(file, encodedBitsLength, mask);
-
+    vector<uint8_t> encodedBytes = readBytes(file, encodedBytesLength, mask);
     file.close();
 
-    root = rebuildTree(treeBuffer);
-    if (mask != 0x00) {
-        unscrambleTree(root, rng);
+    if (treeBuffer.size() != treeLength || encodedBytes.size() != encodedBytesLength) {
+        return fail("File is truncated or corrupt.");
     }
+    if (!isSafeExtension(fileExtension)) {
+        return fail("Corrupt header (wrong password?).");
+    }
+
     string decodedData;
-    Node* currentNode = root;
 
-    for (size_t i = 0; i < encodedBitsLength; ++i) {
-        uint8_t byte = encodedBytes[i];
+    if (originalSize > 0) {
+        size_t treePos = 0;
+        unique_ptr<Node> root(rebuildTree(treeBuffer, treePos));
+        if (!root) return fail("Corrupt Huffman tree (wrong password?).");
 
-        for (int j = 0; j < 8; ++j) {
-            bool bit = (byte >> (7 - j)) & 1;
-            if (bit == 0) {
-                currentNode = currentNode->left;
-            } else {
-                currentNode = currentNode->right;
+        if (!password.empty()) {
+            unscrambleTree(root.get(), rng);
+        }
+
+        if (root->isLeaf) {
+            decodedData.assign(originalSize, static_cast<char>(root->character.value()));
+        } else {
+            if (static_cast<uint64_t>(encodedBytes.size()) * 8 < originalSize) {
+                return fail("Bitstream is shorter than the original size (wrong password?).");
             }
 
-            if (currentNode && currentNode->isLeaf) {
-                decodedData += (char)currentNode->character.value();
-                currentNode = root;
-            }
+            decodedData.reserve(originalSize);
+            Node* currentNode = root.get();
 
-            if (!currentNode) {
-                cerr << "Error: Corrupt bitstream or tree structure encountered during decoding. Stopping at byte index " << i << "." << endl;
-                goto exit;
+            for (size_t i = 0; i < encodedBytes.size() && decodedData.size() < originalSize; ++i) {
+                uint8_t byte = encodedBytes[i];
+
+                for (int j = 0; j < 8 && decodedData.size() < originalSize; ++j) {
+                    bool bit = (byte >> (7 - j)) & 1;
+                    currentNode = bit ? currentNode->right : currentNode->left;
+
+                    if (currentNode->isLeaf) {
+                        decodedData.push_back(static_cast<char>(currentNode->character.value()));
+                        currentNode = root.get();
+                    }
+                }
             }
+        }
+
+        if (decodedData.size() != originalSize) {
+            return fail("Corrupt bitstream: decoded size does not match the original size.");
         }
     }
 
-    exit:
-    string outputName = "decompressed" + fileExtension;
+    string outputName = outputBase + fileExtension;
     ofstream out(outputName, ios::binary);
-    out.write(decodedData.c_str(), decodedData.length());
+    if (!out) return fail("Could not create output file " + outputName);
+    out.write(decodedData.data(), decodedData.size());
     out.close();
 
-    delete root;
-
-    cout << "Decompression successful. " <<  " (" << decodedData.length() << " bytes)." << endl;
+    return outputName;
 }

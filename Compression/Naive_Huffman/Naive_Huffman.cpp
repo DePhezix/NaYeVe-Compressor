@@ -8,9 +8,10 @@
 #include <random>
 #include <algorithm>
 #include <sstream>
+#include <cstdint>
 
 #include "../Huffman_Universal/Huffman_Universal.h"
-#include "Bad_Huffman.h"
+#include "Naive_Huffman.h"
 using namespace std;
 
 template<typename A, typename B>
@@ -74,7 +75,7 @@ void mapNode(variant<unsigned char, array<any, 2>> &node, array<any, 2> &LeftNod
     }
 }
 
-void writeFile(string& fileExtension, ofstream& out, const string& password, int passwordHash, const any& meta, vector<unsigned char>& encodedBytes) {
+void writeFile(string& fileExtension, ofstream& out, const string& password, int passwordHash, const any& meta, vector<unsigned char>& encodedBytes, uint32_t originalSize) {
     ostringstream buffer(std::ios::binary);
     unsigned char version = password.empty() ? 0x01 : 0x02;
     out.write(reinterpret_cast<char*>(&version), 1);
@@ -82,13 +83,11 @@ void writeFile(string& fileExtension, ofstream& out, const string& password, int
     unsigned char mask = 0x00;
     if (!password.empty()) mask = static_cast<unsigned char>(passwordHash & 0xFF);
 
-    if (mask == 0x00) {
-        serializeHuffmanArray(buffer, meta);
-    } else {
+    if (meta.has_value()) {
         serializeHuffmanArray(buffer, meta, mask);
-        for (int i = 0; i < fileExtension.size(); i++) {
-            fileExtension[i] ^= mask;
-        }
+    }
+    for (size_t i = 0; i < fileExtension.size(); i++) {
+        fileExtension[i] ^= mask;
     }
 
 
@@ -101,6 +100,7 @@ void writeFile(string& fileExtension, ofstream& out, const string& password, int
     out.write(fileExtension.data(), fileExtensionSize);
     out.write(reinterpret_cast<char*>(&treeSize), sizeof(treeSize));
     out.write(reinterpret_cast<char*>(&encodedSize), sizeof(encodedSize));
+    out.write(reinterpret_cast<char*>(&originalSize), sizeof(originalSize));
     out.write(serializedTree.data(), treeSize);
 
     if (mask == 0x00) {
@@ -128,12 +128,11 @@ void scrambleTree(any& node, mt19937 rng) {
     scrambleTree(v[0], rng);
 }
 
-void Bad_Huffman(ofstream& out, const string& fileData, const string& password, string& fileExtension) {
+void Naive_Huffman(ofstream& out, const string& fileData, const string& password, string& fileExtension) {
     map<unsigned char, int> tree;
     int passwordHash = hash<string>{}(password);
     mt19937 rng(passwordHash);
 
-    // Count frequencies
     for (unsigned char byte : fileData)
         tree[byte]++;
 
@@ -174,9 +173,19 @@ void Bad_Huffman(ofstream& out, const string& fileData, const string& password, 
 
     auto encodedBytes = encodeFile(fileData, treeCodes);
 
-    auto finalTreeParent = get<array<any, 2>>(sortedTree.begin()->second);
-    any& meta = finalTreeParent[0];
-    scrambleTree(meta, rng);
+    any meta;
+    if (!sortedTree.empty()) {
+        auto& finalNode = sortedTree.begin()->second;
+        if (holds_alternative<unsigned char>(finalNode)) {
+            meta = get<unsigned char>(finalNode);
+        } else {
+            meta = get<array<any, 2>>(finalNode)[0];
+        }
+    }
 
-    writeFile(fileExtension, out, password, passwordHash, meta, encodedBytes);
+    if (!password.empty() && meta.has_value()) {
+        scrambleTree(meta, rng);
+    }
+
+    writeFile(fileExtension, out, password, passwordHash, meta, encodedBytes, static_cast<uint32_t>(fileData.size()));
 }

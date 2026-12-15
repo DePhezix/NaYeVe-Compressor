@@ -24,3 +24,14 @@ vector<uint8_t> readBytes(ifstream& inFile, size_t numBytes, unsigned char mask)
     }
     return buffer;
 }
+
+bool isSafeExtension(const string& extension) {
+    if (extension.empty()) return true;
+    if (extension.size() > 64 || extension[0] != '.') return false;
+
+    for (unsigned char c : extension) {
+        if (c < 0x21 || c > 0x7E) return false;
+        if (string("/\\:*?\"<>|").find(static_cast<char>(c)) != string::npos) return false;
+    }
+    return true;
+}

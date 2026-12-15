@@ -1,12 +1,9 @@
-//
-// Created by Mirzokhid on 11/28/2025.
-//
-
-#ifndef FRESHMAN_1STSEMESTER_PROJECT_COMPUTER_PROGRAMMING_DECOMPRESS_LZSS_H
-#define FRESHMAN_1STSEMESTER_PROJECT_COMPUTER_PROGRAMMING_DECOMPRESS_LZSS_H
+#ifndef DataStructuresProject_COMPUTER_PROGRAMMING_DECOMPRESS_LZSS_H
+#define DataStructuresProject_COMPUTER_PROGRAMMING_DECOMPRESS_LZSS_H
 
 #include <fstream>
+#include <string>
 
-void Decompress_LZSS(std::ifstream& file);
+std::string Decompress_LZSS(std::ifstream& file, const std::string& outputBase = "decompressed");
 
-#endif // FRESHMAN_1STSEMESTER_PROJECT_COMPUTER_PROGRAMMING_DECOMPRESS_LZSS_H
+#endif

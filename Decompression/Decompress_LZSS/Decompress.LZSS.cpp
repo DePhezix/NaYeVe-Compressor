@@ -8,7 +8,7 @@
 #include "Decompress_LZSS.h"
 using namespace std;
 
-void Decompress_LZSS(ifstream& file) {
+string Decompress_LZSS(ifstream& file, const string& outputBase) {
     file.ignore(1);
 
     uint8_t fileExtensionLength;
@@ -46,7 +46,7 @@ void Decompress_LZSS(ifstream& file) {
 
             size_t base = decodedData.size() - offset;
             for (int j = 0; j < length; j++) {
-                decodedData.push_back(decodedData[base + j]); // may need -1 to account that index is -1 of size
+                decodedData.push_back(decodedData[base + j]);
             }
 
             i += 2;
@@ -59,10 +59,10 @@ void Decompress_LZSS(ifstream& file) {
         }
     }
 
-    string outputName = "decompressed" + fileExtension;
+    string outputName = outputBase + fileExtension;
     ofstream out(outputName, ios::binary);
     out.write(decodedData.c_str(), decodedData.length());
     out.close();
 
-    cout << "Decompression successful. " <<  " (" << decodedData.length() << " bytes)." << endl;
+    return outputName;
 }
